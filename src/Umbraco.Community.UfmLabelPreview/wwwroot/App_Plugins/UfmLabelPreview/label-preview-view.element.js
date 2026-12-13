@@ -10,11 +10,19 @@ import "@umbraco-cms/backoffice/ufm"; // defines <umb-ufm-render>
 
 // Pass Umbraco's ?umb__rnd=<version> cache-bust query on to our own imports so a version bump refreshes them all.
 const CACHE_BUST = new URL(import.meta.url).search;
-const [{ scanLabel }, { rewriteLabel }, { buildMockValue, describeEditor, statesFor }] = await Promise.all([
+const [
+  { scanLabel },
+  { rewriteLabel },
+  { buildMockValue, describeEditor, statesFor },
+  { insertToken, findTokenAt, caretOutside, propertyToken, fieldItems },
+] = await Promise.all([
   import(`./label-scanner.js${CACHE_BUST}`),
   import(`./label-rewriter.js${CACHE_BUST}`),
   import(`./mock-values.js${CACHE_BUST}`),
+  import(`./label-toolbar.js${CACHE_BUST}`),
 ]);
+
+const UFM_DOCS = "https://docs.umbraco.com/umbraco-cms/17.latest/model-your-content/property-editors/umbraco-flavored-markdown";
 
 const ELEMENT_NAME = "ulp-label-preview-view";
 const BLOCK_SINGLE_WORKSPACE = "Umb.Workspace.BlockSingleType";
@@ -25,7 +33,18 @@ const CORE_ALIAS_COMPONENTS = new Set(["umbValue", "umbContentName", "umbLink", 
 
 // English only for v1; kept together for later localisation.
 const STRINGS = {
-  label: "Label",
+  insertField: "Insert field",
+  insertFieldHint: "Insert or copy one of this block's fields",
+  contentGroup: "Content",
+  settingsGroup: "Settings",
+  indexGroup: "Block",
+  fieldsIntro: "This block's fields. Click one to insert it at the cursor, or copy it.",
+  noFields: "This block has no fields.",
+  docs: "Umbraco Docs",
+  copy: (token) => `Copy ${token}`,
+  copied: "Copied",
+  insertAlias: (alias) => `Insert ${alias} at the cursor`,
+  boxHeadline: "Block appearance",
   previewHeadline: "Preview",
   mocksHeadline: "Mock values",
   noLabel: "No label set — the block shows its element type name instead.",
@@ -64,10 +83,15 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
     _resolvedText: { state: true },
     _schemaLoading: { state: true },
     _error: { state: true },
+    _menu: { state: true },
+    _copied: { state: true },
+    _toolbarFailed: { state: true },
   };
 
   #components = [];
   #filterAliases = [];
+  #dataset;
+  #sel = null; // last caret/selection in the label input (null until the user places it: insert at the end)
   #contentSchema = new Map();
   #settingsSchema = null; // null = no settings element type
   #keys = { content: undefined, settings: undefined };
@@ -88,6 +112,9 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
     this._resolvedText = undefined;
     this._schemaLoading = false;
     this._error = false;
+    this._menu = { content: [], settings: null };
+    this._copied = undefined;
+    this._toolbarFailed = false;
 
     try {
       this.consumeContext(UMB_WORKSPACE_CONTEXT, (context) => {
@@ -97,6 +124,8 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
 
       this.consumeContext(UMB_PROPERTY_DATASET_CONTEXT, async (context) => {
         if (!context) return;
+        this.#dataset = context;
+        this.requestUpdate();
         try {
           this.observe(
             await context.propertyValueByAlias("label"),
@@ -146,6 +175,7 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
 
   disconnectedCallback() {
     clearTimeout(this.#deriveTimer);
+    clearTimeout(this.#copyTimer);
     super.disconnectedCallback();
   }
 
@@ -201,6 +231,8 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
   #setSchema(kind, schema) {
     if (kind === "content") this.#contentSchema = schema ?? new Map();
     else this.#settingsSchema = schema;
+    const list = (map) => [...(map ?? new Map())].map(([alias, p]) => ({ alias, ...p }));
+    this._menu = { content: list(this.#contentSchema), settings: this.#settingsSchema ? list(this.#settingsSchema) : null };
   }
 
   #updateLoading() {
@@ -326,6 +358,101 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
     this._resolvedText = event?.detail?.text ?? "";
   };
 
+  // --- Label input and toolbar: our own input writes through the dataset, the same path umb-property uses. ---
+
+  #nativeInput() {
+    const host = this.shadowRoot?.getElementById("label-input");
+    return host?._input ?? host?.shadowRoot?.querySelector("input") ?? null;
+  }
+
+  #selection() {
+    const text = this.#nativeInput()?.value ?? this._label ?? "";
+    if (!this.#sel) return { text, start: text.length, end: text.length };
+    return { text, start: Math.min(this.#sel.start, text.length), end: Math.min(this.#sel.end, text.length) };
+  }
+
+  #tokenAt(s) {
+    return findTokenAt(scanLabel(s.text, { components: this.#components, filterAliases: this.#filterAliases }), s.start);
+  }
+
+  #writeLabel(value) {
+    if (value === this._label) return;
+    this._label = value;
+    this.#dataset.setPropertyValue("label", value);
+    this.#scheduleDerive();
+  }
+
+  // A toolbar failure swaps in the stock Label field, so the label always stays editable.
+  #guard(fn) {
+    return async (...args) => {
+      try {
+        await fn(...args);
+      } catch (error) {
+        this._toolbarFailed = true;
+        this.#fail(error);
+      }
+    };
+  }
+
+  #saveSelection = this.#guard((event) => {
+    const input = this.#nativeInput();
+    if (!input) return;
+    // Clicks on the Insert field button bubble through the input; only the input's own events move the caret.
+    if (event && event.type !== "blur" && event.composedPath?.()[0] !== input) return;
+    this.#sel = { start: input.selectionStart ?? 0, end: input.selectionEnd ?? 0 };
+  });
+
+  #onLabelInput = this.#guard((event) => {
+    this.#writeLabel(event.target.value ?? "");
+    this.#saveSelection();
+  });
+
+  // Replace only the changed range via execCommand so native undo (Ctrl+Z) keeps working.
+  async #applyEdit(result) {
+    const input = this.#nativeInput();
+    if (!input) return this.#writeLabel(result.text);
+    input.focus();
+    const old = input.value;
+    const next = result.text;
+    if (old !== next) {
+      let p = 0;
+      while (p < old.length && p < next.length && old[p] === next[p]) p++;
+      let q = 0;
+      while (q < old.length - p && q < next.length - p && old[old.length - 1 - q] === next[next.length - 1 - q]) q++;
+      input.setSelectionRange(p, old.length - q);
+      const insert = next.slice(p, next.length - q);
+      let ok = false;
+      try {
+        ok = insert ? document.execCommand("insertText", false, insert) : document.execCommand("delete");
+      } catch {
+        ok = false;
+      }
+      if (!ok || input.value !== next) input.value = next;
+    }
+    this.#writeLabel(next);
+    await this.updateComplete;
+    input.focus();
+    input.setSelectionRange(result.start, result.end);
+    this.#saveSelection();
+  }
+
+  #insertField = (item) =>
+    this.#guard(() => {
+      this.shadowRoot?.getElementById("ulp-fields-popover")?.hidePopover?.();
+      const s = this.#selection();
+      return this.#applyEdit(insertToken(caretOutside(s, this.#tokenAt(s)), item.token));
+    });
+
+  #copyTimer;
+
+  #copy = (item) =>
+    this.#guard(async () => {
+      await navigator.clipboard.writeText(item.token);
+      this._copied = item.alias;
+      clearTimeout(this.#copyTimer);
+      this.#copyTimer = setTimeout(() => (this._copied = undefined), 1500);
+    });
+
   render() {
     try {
       return html`${this.#renderLabelBox()} ${this.#renderMocksBox()}`;
@@ -337,7 +464,7 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
 
   #renderLabelProperty() {
     return html`
-      <uui-box headline=${STRINGS.label}>
+      <uui-box headline=${STRINGS.boxHeadline}>
         <umb-property
           label=${this.localize.term("general_label")}
           alias="label"
@@ -347,14 +474,98 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
     `;
   }
 
+  #renderLabelEditor() {
+    if (this._toolbarFailed || !this.#dataset) {
+      return html`<umb-property
+        label=${this.localize.term("general_label")}
+        alias="label"
+        property-editor-ui-alias="Umb.PropertyEditorUi.TextBox"
+        .config=${[{ alias: "labelOnTop", value: true }]}></umb-property>`;
+    }
+    return html`
+      <umb-property-layout label=${this.localize.term("general_label")} orientation="vertical">
+        <div slot="editor" id="label-editor">
+            <uui-input
+              id="label-input"
+              label=${this.localize.term("general_label")}
+              .value=${this._label}
+              @input=${this.#onLabelInput}
+              @keyup=${this.#saveSelection}
+              @click=${this.#saveSelection}
+              @select=${this.#saveSelection}
+              @blur=${this.#saveSelection}>
+              ${this.#renderInsertButton()}
+            </uui-input>
+            <uui-popover-container id="ulp-fields-popover" placement="bottom-end" margin="4">
+              <umb-popover-layout id="fields">${this.#renderFields()}</umb-popover-layout>
+            </uui-popover-container>
+        </div>
+      </umb-property-layout>
+    `;
+  }
+
+  #renderInsertButton() {
+    return html`<uui-button
+      slot="append"
+      id="insert-field"
+      compact
+      look="default"
+      popovertarget="ulp-fields-popover"
+      label=${STRINGS.insertField}
+      title=${this._schemaLoading ? STRINGS.loading : STRINGS.insertFieldHint}
+      ?disabled=${this._schemaLoading}>
+      <uui-icon name="icon-add"></uui-icon><span>${STRINGS.insertField}</span>
+    </uui-button>`;
+  }
+  #renderFields() {
+    const items = fieldItems({
+      content: this._menu.content,
+      settings: this._menu.settings,
+      includeIndex: this._includeIndex,
+      components: this.#components,
+    });
+    const groups = [
+      ["content", STRINGS.contentGroup],
+      ["settings", STRINGS.settingsGroup],
+      ["index", STRINGS.indexGroup],
+    ];
+    return html`
+      <p class="fields-intro muted">${items.length ? STRINGS.fieldsIntro : STRINGS.noFields}</p>
+      ${groups.map(([group, heading]) => {
+        const rows = items.filter((i) => i.group === group);
+        if (!rows.length) return nothing;
+        return html`<div class="field-heading">${heading}</div>
+          ${rows.map((item) => this.#renderField(item))}`;
+      })}
+      <div class="fields-footer">
+        <small><a href=${UFM_DOCS} target="_blank" rel="noopener">${STRINGS.docs}</a></small>
+      </div>
+    `;
+  }
+
+  #renderField(item) {
+    const copied = this._copied === item.alias;
+    return html`<div class="field">
+      <button type="button" class="field-insert" title=${STRINGS.insertAlias(item.token)} @click=${this.#insertField(item)}>
+        <span>${item.name} <small class="muted">${item.editor}</small></span>
+        <code>${item.token}</code>
+      </button>
+      <uui-button
+        class="copy"
+        compact
+        look="default"
+        label=${copied ? STRINGS.copied : STRINGS.copy(item.token)}
+        title=${copied ? STRINGS.copied : STRINGS.copy(item.token)}
+        @click=${this.#copy(item)}>
+        <uui-icon name=${copied ? "icon-check" : "icon-documents"}></uui-icon>
+      </uui-button>
+    </div>`;
+  }
+
   #renderLabelBox() {
     return html`
-      <uui-box headline=${STRINGS.label}>
-        <umb-property
-          label=${this.localize.term("general_label")}
-          alias="label"
-          property-editor-ui-alias="Umb.PropertyEditorUi.TextBox"
-          .config=${[{ alias: "labelOnTop", value: true }]}></umb-property>
+      <uui-box headline=${STRINGS.boxHeadline}>
+        ${this.#renderLabelEditor()}
         <div id="preview">
           <div class="preview-headline">${STRINGS.previewHeadline}</div>
           ${this.#renderPreview()}
@@ -415,7 +626,8 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
       <div class="row">
         <div class="row-label">
           <strong>${row.alias}</strong>
-          <span class="muted">${row.prop.editorUiAlias ?? row.prop.editorAlias ?? ""}</span>
+
+          <span class="muted">${row.prop.dataTypeName || row.prop.editorUiAlias || row.prop.editorAlias || ""}</span>
         </div>
         <uui-button-group>
           ${statesFor(row.prop.editorAlias, row.prop.editorUiAlias).map(
@@ -499,8 +711,90 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
         color: var(--uui-color-text-alt);
       }
 
+      /* The box already pads its content; the layout's own padding is for stacked properties. */
+      umb-property-layout {
+        padding: 0;
+      }
+
+      #label-editor {
+        display: grid;
+        gap: var(--uui-size-space-2);
+      }
+
+      #label-input {
+        width: 100%;
+      }
+
+      #insert-field {
+        border-left: 1px solid var(--uui-color-border);
+      }
+
+      #insert-field span {
+        margin-left: var(--uui-size-space-1);
+      }
+      #fields {
+        width: min(440px, 90vw);
+        max-height: 60vh;
+        overflow-y: auto;
+      }
+
+      .field-heading {
+        padding: var(--uui-size-space-3) var(--uui-size-space-4) var(--uui-size-space-1);
+        font-size: var(--uui-type-small-size, 12px);
+        font-weight: bold;
+        color: var(--uui-color-text-alt);
+      }
+
+      .field {
+        position: relative;
+        border-top: 1px solid var(--uui-color-divider);
+      }
+
+      .field-insert {
+        all: unset;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        width: 100%;
+        padding: var(--uui-size-space-2) calc(var(--uui-size-space-4) + 32px) var(--uui-size-space-2) var(--uui-size-space-4);
+        cursor: pointer;
+      }
+
+      .field-insert:hover,
+      .field-insert:focus-visible {
+        background: var(--uui-color-surface-emphasis);
+      }
+
+      .field-insert code {
+        font-family: var(--uui-font-monospace, monospace);
+        overflow-wrap: anywhere;
+      }
+
+      .field .copy {
+        position: absolute;
+        top: 50%;
+        right: var(--uui-size-space-2);
+        transform: translateY(-50%);
+      }
+
+      .fields-footer {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: var(--uui-size-space-2);
+        padding: var(--uui-size-space-3) var(--uui-size-space-4);
+        border-top: 1px solid var(--uui-color-divider);
+      }
+
+      .fields-intro {
+        margin: 0;
+        padding: var(--uui-size-space-3) var(--uui-size-space-4) var(--uui-size-space-1);
+        font-size: var(--uui-type-small-size, 12px);
+      }
+
       #preview {
-        margin-top: var(--uui-size-space-5);
+        margin-top: var(--uui-size-layout-1);
       }
 
       .preview-headline {
@@ -524,11 +818,21 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
 
       .row {
         display: grid;
-        grid-template-columns: minmax(160px, 1fr) 12rem minmax(200px, 2fr);
-        gap: var(--uui-size-space-4);
+        grid-template-columns: minmax(160px, 1fr) 13rem minmax(200px, 2fr);
+        gap: var(--uui-size-space-4) var(--uui-size-space-6);
         align-items: center;
         padding: var(--uui-size-space-3) 0;
         border-bottom: 1px solid var(--uui-color-divider);
+      }
+
+      /* Buttons fill the column whether a row has 3 or 4 states, so every row's gap matches. */
+      .row uui-button-group {
+        display: flex;
+        width: 100%;
+      }
+
+      .row uui-button-group uui-button {
+        flex: 1;
       }
 
       .row-label {
@@ -546,8 +850,17 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
         width: 100%;
       }
 
+      /* uui-textarea's inner textarea is inline-block, which leaves a descender gap below it. */
+      .row-editor uui-textarea {
+        display: flex;
+      }
+
       details {
         margin-top: var(--uui-size-space-5);
+      }
+
+      summary {
+        cursor: pointer;
       }
 
       pre {

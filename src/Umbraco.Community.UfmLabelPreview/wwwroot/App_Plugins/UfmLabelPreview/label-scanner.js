@@ -12,7 +12,7 @@ const NON_ALIAS_COMPONENTS = new Set(["umbLocalize"]);
 const KEYWORDS = new Set(["true", "false", "null", "undefined", "typeof", "in", "instanceof", "new", "this"]);
 
 const STRING_LITERAL = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g;
-const SETTINGS_BRACKET = /\$settings\s*(?:\?\.)?\s*\[\s*(['"])((?:\\.|(?!\1).)*)\1\s*\]/g;
+const SETTINGS_BRACKET = /\$settings\s*(?:\?\.)?\s*\[\s*(['"])((?:\\.|(?!\1)[^\\])*)\1\s*\]/g;
 const SETTINGS_DOT = /\$settings\s*\??\.\s*([A-Za-z_$][\w$]*)/g;
 const IDENTIFIER = /[A-Za-z_$][\w$]*/g;
 

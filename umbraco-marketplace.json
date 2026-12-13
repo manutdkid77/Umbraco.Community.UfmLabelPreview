@@ -41,12 +41,12 @@
       "Caption": "Notes flag problems such as a deprecated filter"
     },
     {
-      "ImageUrl": "https://raw.githubusercontent.com/manutdkid77/Umbraco.Community.UfmLabelPreview/main/docs/screenshots/demo.gif",
-      "Caption": "Typing a label, switching mock values and adding a settings value"
+      "ImageUrl": "https://raw.githubusercontent.com/manutdkid77/Umbraco.Community.UfmLabelPreview/main/docs/screenshots/walkthrough.gif",
+      "Caption": "Open a block type, write a label in Label preview and switch mock values"
     },
     {
-      "ImageUrl": "https://raw.githubusercontent.com/manutdkid77/Umbraco.Community.UfmLabelPreview/main/docs/screenshots/walkthrough.gif",
-      "Caption": "From Settings to the Label preview tab in the backoffice"
+      "ImageUrl": "https://raw.githubusercontent.com/manutdkid77/Umbraco.Community.UfmLabelPreview/main/docs/screenshots/insert-field.png",
+      "Caption": "Insert field lists the block's fields with the token each one needs"
     }
   ],
   "Tags": [ "backoffice", "block list", "block grid", "ufm", "labels", "developer experience" ],

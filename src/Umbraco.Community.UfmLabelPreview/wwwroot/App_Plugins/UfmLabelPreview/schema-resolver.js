@@ -9,7 +9,7 @@ const MAX_TYPES = 50; // guards against composition cycles
  * Properties of an element type, including those from its compositions (owner type's properties win on alias clashes).
  * @param {import("@umbraco-cms/backoffice/controller-api").UmbControllerHost} host
  * @param {string | null | undefined} elementTypeKey
- * @returns {Promise<Map<string, { name: string, dataTypeUnique?: string, editorAlias?: string, editorUiAlias?: string }>>}
+ * @returns {Promise<Map<string, { name: string, dataTypeUnique?: string, editorAlias?: string, editorUiAlias?: string, dataTypeName?: string }>>}
  *   Empty map when there's no key or the element type can't be loaded.
  */
 export async function resolveElementTypeProperties(host, elementTypeKey) {
@@ -49,6 +49,7 @@ export async function resolveElementTypeProperties(host, elementTypeKey) {
       dataTypeUnique: property.dataType?.unique,
       editorAlias: dataType?.propertyEditorSchemaAlias,
       editorUiAlias: dataType?.propertyEditorUiAlias,
+      dataTypeName: dataType?.name,
     });
   }
   return result;

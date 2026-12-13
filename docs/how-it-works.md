@@ -71,3 +71,5 @@ Retest these on every Umbraco minor:
 | UFM token rules (component `{alias: ...}` / marker, `${ ... }` expressions) | Implementation detail mirrored by the scanner | Medium |
 | `UmbDocumentTypeDetailRepository` (element type + compositions), `UmbDataTypeItemRepository` | Public exports, sparsely documented | Low/Medium |
 | Lookup components only request GUID-shaped ids | Implementation detail | Medium. Lookup tokens are replaced anyway, so this is defence in depth |
+| Label field: `umb-property-layout`, `uui-input` (`append` slot), `uui-popover-container` + `umb-popover-layout`, dataset `setPropertyValue("label", value)` | Public elements and context method | Low |
+| `uui-input._input` (the native input, for the caret) | Public read-only property, underscore-named | Medium. Falls back to the input in its shadow root; if both fail, the tab swaps in the stock Label field |

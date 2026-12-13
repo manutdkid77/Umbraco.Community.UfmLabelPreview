@@ -1,10 +1,10 @@
 # <img src="docs/icon.png" alt="UFM Label Preview icon" width="50" height="50" align="absmiddle" /> UFM Label Preview for Umbraco
 
-[![NuGet version](https://img.shields.io/nuget/v/Umbraco.Community.UfmLabelPreview?logo=nuget&label=NuGet)](https://www.nuget.org/packages/Umbraco.Community.UfmLabelPreview)
-[![Umbraco Marketplace](https://img.shields.io/badge/Umbraco-Marketplace-3544B1?logo=umbraco)](https://marketplace.umbraco.com/package/umbraco.community.ufmlabelpreview)
-[![Umbraco 17 | 18 | 19](https://img.shields.io/badge/Umbraco-17%20%7C%2018%20%7C%2019-3544B1?logo=umbraco)](https://umbraco.com)
-[![Build](https://img.shields.io/github/actions/workflow/status/manutdkid77/Umbraco.Community.UfmLabelPreview/build.yml?branch=main&logo=github&label=Build)](https://github.com/manutdkid77/Umbraco.Community.UfmLabelPreview/actions/workflows/build.yml)
-[![License: MIT](https://img.shields.io/github/license/manutdkid77/Umbraco.Community.UfmLabelPreview?label=License)](LICENSE)
+[![NuGet version](https://img.shields.io/nuget/v/Umbraco.Community.UfmLabelPreview?logo=nuget&label=NuGet&style=flat-square)](https://www.nuget.org/packages/Umbraco.Community.UfmLabelPreview)
+[![Umbraco Marketplace](https://img.shields.io/badge/Umbraco-Marketplace-3544B1?logo=umbraco&style=flat-square)](https://marketplace.umbraco.com/package/umbraco.community.ufmlabelpreview)
+[![Umbraco 17 | 18 | 19](https://img.shields.io/badge/Umbraco-17%20%7C%2018%20%7C%2019-3544B1?logo=umbraco&style=flat-square)](https://umbraco.com)
+[![Build](https://img.shields.io/github/actions/workflow/status/manutdkid77/Umbraco.Community.UfmLabelPreview/build.yml?branch=main&logo=github&label=Build&style=flat-square)](https://github.com/manutdkid77/Umbraco.Community.UfmLabelPreview/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/github/license/manutdkid77/Umbraco.Community.UfmLabelPreview?label=License&style=flat-square)](LICENSE)
 
 See how a block's label will render while you're still configuring it.
 
@@ -46,6 +46,10 @@ Notes flag problems in the label, such as a deprecated filter name:
 
 ![A note warning that the strip-html filter is deprecated](docs/screenshots/filter-note.png)
 
+Open **Insert field** to add one of the block's fields to the label:
+
+![The Insert field dropdown listing the block's fields, such as {=title}, {=body | stripHtml} and {umbContentName: picker}](docs/screenshots/insert-field.png)
+
 ## Features
 
 - The label is rendered by Umbraco's own UFM renderer (`umb-ufm-render`), so the output matches what editors will see.
@@ -54,6 +58,9 @@ Notes flag problems in the label, such as a deprecated filter name:
 - Anything that can't be previewed gets a note: lookups of real content (`umbContentName`, `umbMemberName`,
   `umbElementName`, `umbFormName`), custom UFM components from other packages, unknown aliases and missing settings types.
 - The Label field on this tab is the same value as on the Settings tab, and edits save through the normal path.
+- **Insert field** lists every content property, `$settings` property and `$index` on the block with the token that
+  renders it, for example `{umbContentName: picker}` for a content picker, `{=body | stripHtml}` for rich text and
+  `${ $settings.theme }` for a setting. Each token can be inserted at the cursor or copied.
 
 ## Installation
 
@@ -101,7 +108,7 @@ JavaScript only loads when the Label preview tab is opened.
 To leave it out of Release builds, add a condition to the package reference:
 
 ```xml
-<PackageReference Include="Umbraco.Community.UfmLabelPreview" Version="1.0.0"
+<PackageReference Include="Umbraco.Community.UfmLabelPreview" Version="1.1.0"
                   Condition="'$(Configuration)' == 'Debug'" />
 ```
 
@@ -134,7 +141,7 @@ dotnet run --project src/TestSites/V19 --launch-profile Umbraco.Web.UI   # Umbra
 dotnet pack src/Umbraco.Community.UfmLabelPreview -c Release
 ```
 
-Each test site seeds the `ULP` fixtures on first start: element types plus Block List, Block Grid, Block Single and Block RTE data types (see `src/TestSites/Shared`). The Element Picker fixture is added on 18 and 19 only.
+Each test site seeds the `ULP` fixtures on first start: element types plus Block List, Block Grid, Block Single and Block RTE data types (see `src/TestSites/Shared`), and a `ULP Demo Page` (document type `ULP Test Page`) at the content root. The page has three Block List blocks, so you can check labels in the content editor. The Element Picker fixture is added on 18 and 19 only.
 
 There's no build step for the client code. The files in `wwwroot/App_Plugins/UfmLabelPreview/` are served as they
 are. While editing JS, tick **Disable cache** in the browser's DevTools Network tab, because the version in the URL

@@ -59,6 +59,17 @@ test("$settings bracket access", () => {
   assert.deepEqual(scan("${ $settings?.z }").settingsAliases, ["z"]);
 });
 
+test("$settings bracket access keeps escaped quotes", () => {
+  assert.deepEqual(scan('${ $settings["a\\"b"] }').settingsAliases, ['a\\"b']);
+});
+
+test("unclosed $settings bracket with many backslashes scans quickly", () => {
+  const label = '${ $settings["' + "\\a".repeat(10000) + " }";
+  const start = performance.now();
+  scan(label);
+  assert.ok(performance.now() - start < 100, "scanLabel took too long");
+});
+
 test("$index", () => {
   const r = scan("${ $index + 1 }");
   assert.equal(r.usesIndex, true);
