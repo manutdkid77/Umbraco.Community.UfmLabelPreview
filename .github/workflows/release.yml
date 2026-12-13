@@ -41,15 +41,19 @@ jobs:
 
       # Stops a release whose tag disagrees with the version Umbraco loads from the manifest.
       - name: Check the tag matches umbraco-package.json
+        env:
+          REF_NAME: ${{ github.ref_name }}
         run: |
           manifest=$(node -p "require('./src/Umbraco.Community.UfmLabelPreview/wwwroot/App_Plugins/UfmLabelPreview/umbraco-package.json').version")
-          if [ "$manifest" != "${{ github.ref_name }}" ]; then
-            echo "Tag ${{ github.ref_name }} does not match umbraco-package.json version $manifest"
+          if [ "$manifest" != "$REF_NAME" ]; then
+            echo "Tag $REF_NAME does not match umbraco-package.json version $manifest"
             exit 1
           fi
 
       - name: Build and pack
-        run: dotnet pack src/Umbraco.Community.UfmLabelPreview/Umbraco.Community.UfmLabelPreview.csproj -c Release -o artifacts /p:Version=${{ github.ref_name }}
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: dotnet pack src/Umbraco.Community.UfmLabelPreview/Umbraco.Community.UfmLabelPreview.csproj -c Release -o artifacts /p:Version="$REF_NAME"
 
       - name: NuGet login (OIDC to a temporary API key)
         id: login
