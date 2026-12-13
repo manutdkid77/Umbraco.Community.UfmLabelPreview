@@ -7,9 +7,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Clean" Version="19.0.0-rc03" />
-    <PackageReference Include="Umbraco.Cms" Version="19.0.0-rc1" />
-    <PackageReference Include="Umbraco.Cms.DevelopmentMode.Backoffice" Version="19.0.0-rc1" />
+    <PackageReference Include="Clean" Version="19.0.0-rc04" />
+    <PackageReference Include="Umbraco.Cms" Version="19.0.0" />
+    <PackageReference Include="Umbraco.Cms.DevelopmentMode.Backoffice" Version="19.0.0" />
   </ItemGroup>
 
   <ItemGroup>

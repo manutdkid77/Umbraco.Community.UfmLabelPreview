@@ -25,7 +25,7 @@ dotnet add package Umbraco.Community.UfmLabelPreview
 
 Restart the site, open a block type and choose the **Label preview** tab.
 
-Supports Umbraco 17, 18 and 19 from one package with no C# code (tested on 17.8, 18.2.1 and 19.0.0-rc1).
+Supports Umbraco 17, 18 and 19 from one package with no C# code (tested on 17.8 to 17.9, 18.2 to 18.4 and 19.0).
 
 ### Development only (optional)
 

@@ -96,7 +96,7 @@ Settings are under `$settings` and the block index under `$index`. Open **Mock o
 ## Compatibility
 
 One package covers Umbraco 17, 18 and 19, and it has no C# code. It has been tested on 17.8.2, 18.2.1, 18.3.2 and
-19.0.0-rc1 (Block List, Grid, Single and RTE). The NuGet dependency range is `[17.0.0, 20.0.0)`. Umbraco 19 targets
+19.0.0-rc1 (Block List, Grid, Single and RTE), and checked on 17.9.0, 18.4.0 and 19.0.0. The NuGet dependency range is `[17.0.0, 20.0.0)`. Umbraco 19 targets
 .NET 11, and this package stays on net10.0, which a .NET 11 site can consume.
 
 ## Install for development only (optional)
