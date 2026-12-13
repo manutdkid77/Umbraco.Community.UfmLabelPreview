@@ -21,7 +21,9 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -31,12 +33,14 @@ jobs:
       - name: Run JavaScript tests
         run: node --test
 
-      # The Umbraco 19 test site needs the .NET 11 SDK, so CI builds 17 and 18 only.
       - name: Build v17 test site (builds the package too)
         run: dotnet build src/TestSites/V17/Umbraco.Community.UfmLabelPreview.TestSite.V17.csproj -c Release
 
       - name: Build v18 test site
         run: dotnet build src/TestSites/V18/Umbraco.Community.UfmLabelPreview.TestSite.V18.csproj -c Release
+
+      - name: Build v19 test site (.NET 11)
+        run: dotnet build src/TestSites/V19/Umbraco.Community.UfmLabelPreview.TestSite.V19.csproj -c Release
 
       - name: Pack
         run: dotnet pack src/Umbraco.Community.UfmLabelPreview/Umbraco.Community.UfmLabelPreview.csproj -c Release -o artifacts
