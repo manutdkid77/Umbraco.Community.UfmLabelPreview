@@ -15,11 +15,13 @@ const [
   { rewriteLabel },
   { buildMockValue, describeEditor, statesFor },
   { insertToken, findTokenAt, caretOutside, propertyToken, fieldItems },
+  { isLegacyAngularLabel, migrateAngularLabel },
 ] = await Promise.all([
   import(`./label-scanner.js${CACHE_BUST}`),
   import(`./label-rewriter.js${CACHE_BUST}`),
   import(`./mock-values.js${CACHE_BUST}`),
   import(`./label-toolbar.js${CACHE_BUST}`),
+  import(`./label-migrator.js${CACHE_BUST}`),
 ]);
 
 const UFM_DOCS = "https://docs.umbraco.com/umbraco-cms/17.latest/model-your-content/property-editors/umbraco-flavored-markdown";
@@ -35,6 +37,8 @@ const CORE_ALIAS_COMPONENTS = new Set(["umbValue", "umbContentName", "umbLink", 
 const STRINGS = {
   insertField: "Insert field",
   insertFieldHint: "Insert or copy one of this block's fields",
+  migrate: "Migrate to UFM",
+  migrateHint: "Convert AngularJS {{ }} syntax to Umbraco Flavored Markdown",
   contentGroup: "Content",
   settingsGroup: "Settings",
   indexGroup: "Block",
@@ -86,6 +90,7 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
     _menu: { state: true },
     _copied: { state: true },
     _toolbarFailed: { state: true },
+    _migrationNotes: { state: true },
   };
 
   #components = [];
@@ -115,6 +120,7 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
     this._menu = { content: [], settings: null };
     this._copied = undefined;
     this._toolbarFailed = false;
+    this._migrationNotes = [];
 
     try {
       this.consumeContext(UMB_WORKSPACE_CONTEXT, (context) => {
@@ -254,11 +260,13 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
       const label = this._label ?? "";
       if (!label.trim()) {
         this._preview = undefined;
+        this._migrationNotes = [];
         return;
       }
+      if (!isLegacyAngularLabel(label)) this._migrationNotes = [];
 
       const scan = scanLabel(label, { components: this.#components, filterAliases: this.#filterAliases });
-      const notes = [];
+      const notes = [...(this._migrationNotes ?? [])];
       const rows = [];
       const kinds = new Map(); // alias / "$settings.x" -> editor description
       const ready = !this._schemaLoading;
@@ -375,9 +383,10 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
     return findTokenAt(scanLabel(s.text, { components: this.#components, filterAliases: this.#filterAliases }), s.start);
   }
 
-  #writeLabel(value) {
+  #writeLabel(value, { keepMigrationNotes = false } = {}) {
     if (value === this._label) return;
     this._label = value;
+    if (!keepMigrationNotes) this._migrationNotes = [];
     this.#dataset.setPropertyValue("label", value);
     this.#scheduleDerive();
   }
@@ -443,6 +452,35 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
       return this.#applyEdit(insertToken(caretOutside(s, this.#tokenAt(s)), item.token));
     });
 
+  #migrateLabel = this.#guard(async () => {
+    const label = this._label ?? "";
+    if (!isLegacyAngularLabel(label)) return;
+    const content = this._menu?.content ?? [];
+    const settings = this._menu?.settings ?? null;
+    const result = migrateAngularLabel(label, { content, settings, components: this.#components });
+    this._migrationNotes = result.notes;
+    if (!result.changed) {
+      this.#derive();
+      return;
+    }
+    const next = { text: result.label, start: result.label.length, end: result.label.length };
+    const input = this.#nativeInput();
+    if (!input) {
+      this.#writeLabel(result.label, { keepMigrationNotes: true });
+      return;
+    }
+    // Bypass #writeLabel's note clear so unmapped leftovers stay visible after save.
+    input.focus();
+    input.value = result.label;
+    this._label = result.label;
+    this.#dataset.setPropertyValue("label", result.label);
+    this.#scheduleDerive();
+    await this.updateComplete;
+    input.focus();
+    input.setSelectionRange(next.start, next.end);
+    this.#saveSelection();
+  });
+
   #copyTimer;
 
   #copy = (item) =>
@@ -494,7 +532,7 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
               @click=${this.#saveSelection}
               @select=${this.#saveSelection}
               @blur=${this.#saveSelection}>
-              ${this.#renderInsertButton()}
+              ${this.#renderMigrateButton()} ${this.#renderInsertButton()}
             </uui-input>
             <uui-popover-container id="ulp-fields-popover" placement="bottom-end" margin="4">
               <umb-popover-layout id="fields">${this.#renderFields()}</umb-popover-layout>
@@ -502,6 +540,20 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
         </div>
       </umb-property-layout>
     `;
+  }
+
+  #renderMigrateButton() {
+    if (!isLegacyAngularLabel(this._label)) return nothing;
+    return html`<uui-button
+      slot="append"
+      id="migrate-label"
+      compact
+      look="secondary"
+      label=${STRINGS.migrate}
+      title=${STRINGS.migrateHint}
+      @click=${this.#migrateLabel}>
+      <uui-icon name="icon-wand"></uui-icon><span>${STRINGS.migrate}</span>
+    </uui-button>`;
   }
 
   #renderInsertButton() {
@@ -725,10 +777,12 @@ export class UlpLabelPreviewViewElement extends UmbLitElement {
         width: 100%;
       }
 
+      #migrate-label,
       #insert-field {
         border-left: 1px solid var(--uui-color-border);
       }
 
+      #migrate-label span,
       #insert-field span {
         margin-left: var(--uui-size-space-1);
       }

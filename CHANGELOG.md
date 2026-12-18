@@ -6,6 +6,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Migrate to UFM** button on the Label preview tab when the block label still uses AngularJS
+  `{{ … }}` syntax (Umbraco 13 and earlier). It rewrites only those interpolations to UFM, leaves all
+  surrounding text alone, saves through the normal Label field, and notes anything that needs a manual
+  look. The button hides once the label no longer contains `{{ }}`.
+
 ## [1.1.0]
 
 ### Added

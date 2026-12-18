@@ -61,6 +61,9 @@ Open **Insert field** to add one of the block's fields to the label:
 - **Insert field** lists every content property, `$settings` property and `$index` on the block with the token that
   renders it, for example `{umbContentName: picker}` for a content picker, `{=body | stripHtml}` for rich text and
   `${ $settings.theme }` for a setting. Each token can be inserted at the cursor or copied.
+- **Migrate to UFM** appears only when the label still has AngularJS `{{ … }}` syntax from Umbraco 13. It converts
+  those interpolations to UFM in place (plain text, emoji and punctuation stay as they are) and leaves anything it
+  cannot map for you to fix by hand.
 
 ## Installation
 
